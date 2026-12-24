@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Word Grid</title>
-<meta name="claude:search" content="A single-player Boggle-style word game for phones. Swipe across a 4×4 grid of letter tiles to spell words before the 80-second timer runs out. Similar to Word Hunt in GamePigeon, with adjustable timer, Easy/Medium/Hard word richness, many board shapes from 4×4 to 6×6, and a custom board editor.">
+<meta name="claude:search" content="A single-player Boggle-style word game for phones. Swipe across a 4×4 grid of letter tiles to spell words before the 80-second timer runs out. Similar to Word Hunt in GamePigeon, with adjustable timer, Easy/Medium/Hard word richness, many board shapes from 4×4 to 6×6, a custom board editor, saved scores, and shareable challenge links that load the same board.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,900&family=Figtree:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -115,6 +115,18 @@ button.wide{width:100%;max-width:340px}
 .chip.f{background:var(--tile);color:var(--ink);font-weight:700}
 .chip.m{background:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2);color:var(--muted)}
 .legend{display:flex;gap:8px;justify-content:center;padding-top:12px}
+.vs{color:var(--text);font-weight:700}
+.sharebox{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--felt-deep);padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px;border-radius:18px 18px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.35)}
+.sharebox[hidden]{display:none}.sharebox p{margin:0;color:var(--muted)}
+.row button{padding:14px 20px;font-size:1rem}
+.sharebox input{width:100%;font:inherit;font-size:.9rem;padding:12px;border-radius:10px;border:0;background:var(--felt);color:var(--text)}
+#chMini .mini{margin:6px auto 10px}
+.saved{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.08);max-width:440px;margin:0 auto}
+.saved .pts{font-family:Fraunces,Georgia,serif;font-weight:900;font-size:1.5rem;min-width:5.5ch}
+.saved .meta{flex:1;color:var(--muted);font-size:.85rem;line-height:1.4}
+.saved .meta b{color:var(--gold);font-weight:700}
+.saved button{font-size:.85rem;padding:8px 12px;border-radius:10px}
+.empty{color:var(--muted);text-align:center;padding:40px 0}
 .stepper{display:flex;align-items:center;justify-content:space-between;background:var(--felt-deep);border-radius:14px;padding:6px}
 .stepper button{width:52px;height:44px;padding:0;font-size:1.6rem;line-height:1;background:var(--tile);color:var(--ink);border-radius:10px}
 .stepper button:disabled{opacity:.3}
@@ -163,6 +175,15 @@ button.link{background:none;color:var(--gold);padding:4px 0;font-size:.9rem}
     <div><div class="opt-label">Board <span id="boardName"></span></div><div id="customSlot"></div><div class="shapes" id="shapes"></div></div>
   </div>
   <button id="go">Start game</button>
+  <button class="ghost wide" id="savedBtn">Saved scores</button>
+</div>
+
+<div class="overlay" id="challenge" hidden>
+  <h1 style="font-size:2.4rem">Challenge</h1>
+  <p id="chText"></p>
+  <div id="chMini"></div>
+  <button id="chPlay">Play this board</button>
+  <button class="ghost wide" id="chSkip">Make my own game</button>
 </div>
 
 <div class="overlay" id="editorScreen" hidden>
@@ -176,9 +197,18 @@ button.link{background:none;color:var(--gold);padding:4px 0;font-size:.9rem}
 <div class="overlay" id="end" hidden>
   <h1 id="endScore">0</h1>
   <p id="endInfo"></p>
-  <div class="results" id="endWords"></div>
+  <p id="vs" class="vs" hidden></p>
+  <div class="row"><button class="ghost" id="saveBtn">Save score</button><button class="ghost" id="shareBtn">Share board</button></div>
   <button class="ghost wide" id="recapBtn">See all possible words</button>
   <div class="row"><button class="ghost" id="settings">Change settings</button><button id="again">Play again</button></div>
+</div>
+
+<div class="sharebox" id="shareBox" hidden><p>Copy this link and send it:</p><input id="shareInput" readonly><button class="sm" id="shareClose">Done</button></div>
+
+<div class="recap" id="savedScreen" hidden>
+  <div class="recap-bar"><button class="ghost sm" id="savedBack">Back</button>
+    <div class="recap-title"><b>Saved scores</b><small id="savedSub"></small></div><span style="width:64px"></span></div>
+  <div class="recap-body" id="savedBody"></div>
 </div>
 
 <div class="recap" id="recap" hidden>
@@ -230,8 +260,9 @@ function trim(rows){
   return rows.slice(first,last+1).map(x=>x.slice(lo,hi+1));
 }
 let allWords=[],G,D,board={},found=new Map(),score=0,path=[],timer=null,left=80,playing=false,total=0;
-function setup(){
-  const rows=trim(shapeRows(cfg.shape)),R=rows.length,C=rows[0].length,on=[];
+let cur=null;
+function setup(src){
+  const rows=trim(src),R=rows.length,C=rows[0].length,on=[];
   rows.forEach((r,i)=>[...r].forEach((ch,j)=>{if(ch==="#")on.push(i*C+j)}));
   const set=new Set(on),NB={};
   on.forEach(i=>{const r=Math.floor(i/C),c=i%C,o=[];for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){if(!a&&!b)continue;const r2=r+a,c2=c+b;if(r2>=0&&r2<R&&c2>=0&&c2<C&&set.has(r2*C+c2))o.push(r2*C+c2)}NB[i]=o});
@@ -325,17 +356,50 @@ bd.addEventListener("pointermove",e=>{if(playing&&path.length)touch(e.clientX,e.
 bd.addEventListener("pointerup",()=>{if(playing&&path.length)submit()});
 bd.addEventListener("pointercancel",()=>{path=[];update()});
 
-function start(){
-  setup();board=newBoard();found=new Map();score=0;shown=0;path=[];left=cfg.time;playing=true;
+// ---- share codes: b-<shape>-<letters>-<seconds>-<score> ----
+const pad6=rows=>rows.concat(Array(6).fill("......")).slice(0,6).map(r=>(r+"......").slice(0,6));
+function shapeTok(key,rows){
+  if(key!=="custom")return key;
+  return "x"+BigInt("0b"+pad6(rows).join("").replace(/#/g,"1").replace(/\./g,"0")).toString(36);
+}
+function tokRows(tok){
+  if(SHAPES[tok]&&tok!=="custom")return SHAPES[tok].rows;
+  if(!/^x[0-9a-z]+$/.test(tok))return null;
+  let n=0n;for(const ch of tok.slice(1))n=n*36n+BigInt(parseInt(ch,36));
+  const bits=n.toString(2).padStart(36,"0");if(bits.length>36)return null;
+  const rows=[0,1,2,3,4,5].map(r=>bits.slice(r*6,r*6+6).replace(/1/g,"#").replace(/0/g,"."));
+  return rows.join("").includes("#")?rows:null;
+}
+function encode(g,pts){
+  const letters=G.on.map(i=>g.board[i]==="qu"?"q":g.board[i]).join("");
+  return `b-${g.tok}-${letters}-${g.time}-${pts||0}`;
+}
+function decode(code){
+  const m=/^b-([0-9a-z]+)-([a-z]+)-(\d+)-(\d+)$/.exec(code||"");if(!m)return null;
+  const rows=tokRows(m[1]);if(!rows)return null;
+  setup(rows);if(m[2].length!==G.on.length)return null;
+  const b={};G.on.forEach((ci,j)=>{const l=m[2][j];b[ci]=l==="q"?"qu":l});
+  const time=Math.min(600,Math.max(30,+m[3]));
+  return {rows,tok:m[1],name:SHAPES[m[1]]?SHAPES[m[1]].name:"Custom",time,board:b,target:+m[4]};
+}
+function clearHash(){try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}}
+
+function start(fixed){
+  if(fixed&&fixed.board){cur=fixed;setup(cur.rows);board=cur.board;allWords=[...solve(board)];total=allWords.length}
+  else{clearHash();const rows=shapeRows(cfg.shape);
+    cur={rows,tok:shapeTok(cfg.shape,rows),name:SHAPES[cfg.shape].name,time:cfg.time,target:0};
+    setup(rows);cur.board=board=newBoard()}
+  $("saveBtn").textContent="Save score";$("saveBtn").disabled=false;$("shareBox").hidden=true;found=new Map();score=0;shown=0;path=[];left=cur.time;playing=true;
   $("score").textContent=0;$("count").textContent="0 words";$("found").innerHTML="";$("time").textContent=fmt(left);$("time").classList.remove("low");
-  render();update();$("start").hidden=true;$("end").hidden=true;
+  render();update();["start","end","challenge","recap","savedScreen"].forEach(id=>$(id).hidden=true);
   clearInterval(timer);timer=setInterval(()=>{left--;$("time").textContent=fmt(left);$("time").classList.toggle("low",left<=10);if(left<=0)end()},1000);
 }
 function end(){
   clearInterval(timer);playing=false;path=[];update();
   $("endScore").textContent=score.toLocaleString();
-  $("endInfo").textContent=`${SHAPES[cfg.shape].name}, ${fmt(cfg.time)}. You found ${found.size} of ${total} possible words.`;
-  $("endWords").innerHTML=[...found.keys()].sort((a,b)=>b.length-a.length).map(w=>`<span class="chip">${w}</span>`).join("");
+  $("endInfo").textContent=`${cur.name}, ${fmt(cur.time)}. You found ${found.size} of ${total} possible words.`;
+  const vs=$("vs");vs.hidden=!cur.target;
+  if(cur.target)vs.textContent=score>cur.target?`You beat their ${cur.target.toLocaleString()}!`:score===cur.target?`Tied with their ${cur.target.toLocaleString()}.`:`Their score to beat: ${cur.target.toLocaleString()}.`;
   $("end").hidden=false;
 }
 
@@ -345,9 +409,9 @@ function drawTime(){$("timeVal").textContent=fmt(cfg.time);$("tMinus").disabled=
 function stepTime(d){cfg.time=Math.min(600,Math.max(30,cfg.time+d));try{localStorage.setItem("wg-time",cfg.time)}catch(e){}drawTime()}
 $("tMinus").onclick=()=>stepTime(-30);$("tPlus").onclick=()=>stepTime(30);
 drawTime();
-function mini(rows){
+function mini(rows,s=8){
   const t=trim(rows),R=t.length,C=t[0].length;
-  return `<div class="mini" style="width:${C*8}px;height:${R*8}px;margin:auto 0;grid-template-columns:repeat(${C},1fr);grid-template-rows:repeat(${R},1fr)">${t.join("").split("").map(ch=>`<i class="${ch==="#"?"":"x"}"></i>`).join("")}</div>`;
+  return `<div class="mini" style="width:${C*s}px;height:${R*s}px;margin:auto 0;grid-template-columns:repeat(${C},1fr);grid-template-rows:repeat(${R},1fr)">${t.join("").split("").map(ch=>`<i class="${ch==="#"?"":"x"}"></i>`).join("")}</div>`;
 }
 function drawShapes(){
   $("shapes").innerHTML=Object.entries(SHAPES).filter(([k])=>k!=="custom").map(([k,s])=>`<button class="shape" data-k="${k}" aria-pressed="${cfg.shape===k}">${mini(shapeRows(k))}${s.name}</button>`).join("");
@@ -398,7 +462,55 @@ function openRecap(){
 $("recapBtn").onclick=openRecap;
 $("recapBack").onclick=()=>{$("recap").hidden=true};
 $("recapAgain").onclick=()=>{$("recap").hidden=true;start()};
-$("settings").onclick=()=>{$("end").hidden=true;$("start").hidden=false};
+// ---- saved scores ----
+const loadSaved=()=>{try{return JSON.parse(localStorage.getItem("wg-saved"))||[]}catch(e){return[]}};
+const storeSaved=a=>{try{localStorage.setItem("wg-saved",JSON.stringify(a));return true}catch(e){return false}};
+$("saveBtn").onclick=()=>{
+  const a=loadSaved();a.unshift({d:Date.now(),code:encode(cur,score),score,n:found.size,total,name:cur.name,time:cur.time});
+  if(storeSaved(a.slice(0,200))){$("saveBtn").textContent="Saved";$("saveBtn").disabled=true}else toast("Couldn’t save on this device","var(--bad)");
+};
+function drawSaved(){
+  const a=loadSaved(),best=Math.max(0,...a.map(x=>x.score));
+  $("savedSub").textContent=a.length?`${a.length} round${a.length===1?"":"s"}`:"";
+  $("savedBody").innerHTML=a.length?a.map((s,i)=>`<div class="saved"><div class="pts">${s.score.toLocaleString()}</div>
+    <div class="meta">${s.score===best?"<b>Best</b><br>":""}${s.name}, ${fmt(s.time)}, ${s.n} of ${s.total} words<br>${new Date(s.d).toLocaleDateString(undefined,{month:"short",day:"numeric"})}</div>
+    <button class="ghost" data-play="${i}">Replay</button><button data-share="${i}">Share</button></div>`).join(""):
+    `<p class="empty">No saved scores yet. Tap Save score after a round.</p>`;
+}
+$("savedBtn").onclick=()=>{drawSaved();$("savedScreen").hidden=false};
+$("savedBack").onclick=()=>{$("savedScreen").hidden=true;$("shareBox").hidden=true};
+$("savedBody").onclick=e=>{const b=e.target.closest("button");if(!b)return;const s=loadSaved()[+(b.dataset.play??b.dataset.share)];if(!s)return;
+  if(b.dataset.play!==undefined){const g=decode(s.code);if(g)start(g)}else shareCode(s.code,s.score)};
+
+// ---- sharing ----
+let selfHash="";
+async function shareCode(code,pts){
+  selfHash=code;try{history.replaceState(null,"","#"+code)}catch(e){}
+  const url=location.href.split("#")[0]+"#"+code;
+  const text=pts?`I scored ${pts.toLocaleString()} on this Word Grid board. Can you beat it?`:"Try this Word Grid board.";
+  try{if(navigator.share){await navigator.share({title:"Word Grid",text,url});return}}catch(e){if(e.name==="AbortError")return}
+  try{await navigator.clipboard.writeText(url);toast("Link copied","var(--ok)");return}catch(e){}
+  $("shareInput").value=url;$("shareBox").hidden=false;$("shareInput").focus();$("shareInput").select();
+}
+$("shareBtn").onclick=()=>shareCode(encode(cur,score),score);
+$("shareInput").onclick=e=>e.target.select();
+$("shareClose").onclick=()=>{$("shareBox").hidden=true};
+
+// ---- opening a shared link ----
+let pending=null;
+function checkHash(){
+  const code=location.hash.slice(1);if(!code||code===selfHash)return;
+  const g=decode(code);if(!g)return;
+  pending=g;clearInterval(timer);playing=false;
+  $("chText").textContent=g.target?`Someone scored ${g.target.toLocaleString()} on this ${g.name} board with ${fmt(g.time)} on the clock. Can you beat it?`:`Play this shared ${g.name} board with ${fmt(g.time)} on the clock.`;
+  $("chMini").innerHTML=mini(g.rows,16);
+  ["start","end","recap","savedScreen","editorScreen"].forEach(id=>$(id).hidden=true);$("challenge").hidden=false;
+}
+$("chPlay").onclick=()=>pending&&start(pending);
+$("chSkip").onclick=()=>{clearHash();pending=null;$("challenge").hidden=true;$("start").hidden=false};
+addEventListener("hashchange",checkHash);
+checkHash();
+$("settings").onclick=()=>{$("end").hidden=true;$("shareBox").hidden=true;$("start").hidden=false};
 </script>
 </body>
 </html>
