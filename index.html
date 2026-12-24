@@ -99,10 +99,24 @@ button:focus-visible{outline:3px solid var(--text);outline-offset:3px}
 .seg button{flex:1;background:none;color:var(--text);font-size:.95rem;padding:10px 4px;border-radius:10px}
 .seg button[aria-pressed="true"]{background:var(--tile);color:var(--ink)}
 .desc{color:var(--muted);font-size:.85rem;margin-top:6px}
-input[type=range]{width:100%;accent-color:var(--gold);height:28px}
-.shapes{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x mandatory}
-.shape{flex:0 0 auto;scroll-snap-align:start;background:var(--felt-deep);color:var(--text);border-radius:12px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:.8rem;font-weight:700;width:84px;border:2px solid transparent}
+.stepper{display:flex;align-items:center;justify-content:space-between;background:var(--felt-deep);border-radius:14px;padding:6px}
+.stepper button{width:52px;height:44px;padding:0;font-size:1.6rem;line-height:1;background:var(--tile);color:var(--ink);border-radius:10px}
+.stepper button:disabled{opacity:.3}
+.stepper output{font-family:Fraunces,Georgia,serif;font-weight:900;font-size:1.7rem;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--gold);height:28px;margin:0}
+.slider{position:relative;padding-top:36px}
+.slider output{position:absolute;top:0;transform:translateX(-50%);background:var(--gold);color:var(--ink);font-weight:700;font-size:.9rem;padding:4px 10px;border-radius:8px;white-space:nowrap}
+.slider output::after{content:"";position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);border:5px solid transparent;border-bottom:0;border-top-color:var(--gold)}
+.ticks{display:flex;justify-content:space-between;color:var(--muted);font-size:.75rem;padding:2px 8px 0}
+.ticks span{width:1ch;text-align:center}
+.shapes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.shape{background:var(--felt-deep);color:var(--text);border-radius:12px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px;min-height:84px;font-size:.78rem;font-weight:700;border:2px solid transparent;min-width:0}
 .shape[aria-pressed="true"]{border-color:var(--gold)}
+.custom-card{display:flex;align-items:center;gap:8px;background:var(--felt-deep);border-radius:14px;border:2px solid transparent;padding:6px 10px 6px 6px;margin-bottom:10px}
+.custom-card[aria-pressed="true"]{border-color:var(--gold)}
+.shape-c{flex:1;display:flex;align-items:center;gap:12px;background:none;color:var(--text);padding:6px;text-align:left;font-size:1rem}
+.shape-c small{color:var(--muted);font-weight:500;font-size:.8rem}
+.edit{background:var(--tile);color:var(--ink);font-size:.9rem;padding:8px 18px;border-radius:10px}
 .mini{display:grid;gap:2px;width:48px;height:48px}
 .mini i{background:var(--tile);border-radius:2px}.mini i.x{background:none}
 button.ghost{background:none;color:var(--text);border:2px solid rgba(255,255,255,.25)}
@@ -129,10 +143,8 @@ button.link{background:none;color:var(--gold);padding:4px 0;font-size:.9rem}
   <h1>Word Grid</h1>
   <p>Swipe across touching letters, including diagonals, to make words of 3+ letters.</p>
   <div class="opts">
-    <div><div class="opt-label">Time <b id="timeVal"></b></div><input type="range" id="timeSlider" min="30" max="300" step="10"></div>
-    <div><div class="opt-label">Word richness</div><div class="seg" id="diffSeg"></div><div class="desc" id="diffDesc"></div></div>
-    <div><div class="opt-label">Board <span id="boardName"></span></div><div class="shapes" id="shapes"></div>
-      <button class="link" id="editBtn" hidden>Edit custom board</button></div>
+    <div><div class="opt-label">Time</div><div class="stepper"><button id="tMinus" aria-label="Less time">−</button><output id="timeVal"></output><button id="tPlus" aria-label="More time">+</button></div></div>
+    <div><div class="opt-label">Board <span id="boardName"></span></div><div id="customSlot"></div><div class="shapes" id="shapes"></div></div>
   </div>
   <button id="go">Start game</button>
 </div>
@@ -199,7 +211,7 @@ function setup(){
   rows.forEach((r,i)=>[...r].forEach((ch,j)=>{if(ch==="#")on.push(i*C+j)}));
   const set=new Set(on),NB={};
   on.forEach(i=>{const r=Math.floor(i/C),c=i%C,o=[];for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){if(!a&&!b)continue;const r2=r+a,c2=c+b;if(r2>=0&&r2<R&&c2>=0&&c2<C&&set.has(r2*C+c2))o.push(r2*C+c2)}NB[i]=o});
-  G={R,C,on,NB};D=DIFFS[cfg.diff];
+  G={R,C,on,NB};D={band:[.35,1]}; // skip the sparsest third of boards
   const bd=$("board"),m=Math.max(R,C);
   bd.style.setProperty("--c",C);bd.style.setProperty("--r",R);bd.style.setProperty("--ar",`${C}/${R}`);
   bd.style.setProperty("--gap",m<=4?"10px":m===5?"8px":"6px");
@@ -298,32 +310,31 @@ function start(){
 function end(){
   clearInterval(timer);playing=false;path=[];update();
   $("endScore").textContent=score.toLocaleString();
-  $("endInfo").textContent=`${D.name}, ${SHAPES[cfg.shape].name}, ${fmt(cfg.time)}. You found ${found.size} of ${total} possible words.`;
+  $("endInfo").textContent=`${SHAPES[cfg.shape].name}, ${fmt(cfg.time)}. You found ${found.size} of ${total} possible words.`;
   $("endWords").innerHTML=[...found.keys()].sort((a,b)=>b.length-a.length).map(w=>`<span class="chip">${w}</span>`).join("");
   $("end").hidden=false;
 }
 
 // ---- settings UI ----
-const ts=$("timeSlider");ts.value=cfg.time;$("timeVal").textContent=fmt(cfg.time);
-ts.oninput=()=>{cfg.time=+ts.value;$("timeVal").textContent=fmt(cfg.time);save()};
-function drawDiff(){
-  $("diffSeg").innerHTML=Object.entries(DIFFS).map(([k,o])=>`<button data-k="${k}" aria-pressed="${cfg.diff===k}">${o.name}</button>`).join("");
-  $("diffDesc").textContent=DIFFS[cfg.diff].desc;
-}
-$("diffSeg").onclick=e=>{const b=e.target.closest("button");if(!b)return;cfg.diff=b.dataset.k;save();drawDiff()};
+cfg.time=90;try{const t=+localStorage.getItem("wg-time");if(t>=30&&t<=600&&t%30===0)cfg.time=t}catch(e){}
+function drawTime(){$("timeVal").textContent=fmt(cfg.time);$("tMinus").disabled=cfg.time<=30;$("tPlus").disabled=cfg.time>=600}
+function stepTime(d){cfg.time=Math.min(600,Math.max(30,cfg.time+d));try{localStorage.setItem("wg-time",cfg.time)}catch(e){}drawTime()}
+$("tMinus").onclick=()=>stepTime(-30);$("tPlus").onclick=()=>stepTime(30);
+drawTime();
 function mini(rows){
   const t=trim(rows),R=t.length,C=t[0].length;
-  return `<div class="mini" style="grid-template-columns:repeat(${C},1fr);grid-template-rows:repeat(${R},1fr)">${t.join("").split("").map(ch=>`<i class="${ch==="#"?"":"x"}"></i>`).join("")}</div>`;
+  return `<div class="mini" style="width:${C*8}px;height:${R*8}px;margin:auto 0;grid-template-columns:repeat(${C},1fr);grid-template-rows:repeat(${R},1fr)">${t.join("").split("").map(ch=>`<i class="${ch==="#"?"":"x"}"></i>`).join("")}</div>`;
 }
 function drawShapes(){
-  $("shapes").innerHTML=Object.entries(SHAPES).map(([k,s])=>`<button class="shape" data-k="${k}" aria-pressed="${cfg.shape===k}">${mini(shapeRows(k))}${s.name}</button>`).join("");
+  $("shapes").innerHTML=Object.entries(SHAPES).filter(([k])=>k!=="custom").map(([k,s])=>`<button class="shape" data-k="${k}" aria-pressed="${cfg.shape===k}">${mini(shapeRows(k))}${s.name}</button>`).join("");
+  $("customSlot").innerHTML=`<div class="custom-card" aria-pressed="${cfg.shape==="custom"}"><button class="shape-c" data-k="custom">${mini(cfg.custom)}<span><b>Custom</b><br><small>Your own shape</small></span></button><button class="edit" data-edit="1">Edit</button></div>`;
   const n=trim(shapeRows(cfg.shape)).join("").split("#").length-1;
   $("boardName").textContent=`${n} tiles`;
-  $("editBtn").hidden=cfg.shape!=="custom";
 }
-$("shapes").onclick=e=>{const b=e.target.closest(".shape");if(!b)return;cfg.shape=b.dataset.k;save();drawShapes();if(cfg.shape==="custom")openEditor()};
-drawDiff();drawShapes();
-const sel=document.querySelector(`.shape[aria-pressed="true"]`);sel&&sel.scrollIntoView({inline:"center",block:"nearest"});
+$("shapes").onclick=e=>{const b=e.target.closest(".shape");if(!b)return;cfg.shape=b.dataset.k;save();drawShapes()};
+$("customSlot").onclick=e=>{const b=e.target.closest("button");if(!b)return;cfg.shape="custom";save();drawShapes();if(b.dataset.edit)openEditor()};
+drawShapes();
+
 
 // ---- custom board editor ----
 let grid6=[];
@@ -347,7 +358,7 @@ $("edFill").onclick=()=>{grid6.fill(true);edDraw()};
 $("edDone").onclick=()=>{if(grid6.filter(Boolean).length<9)return;
   cfg.custom=[0,1,2,3,4,5].map(r=>grid6.slice(r*6,r*6+6).map(v=>v?"#":".").join(""));save();drawShapes();
   $("editorScreen").hidden=true;$("start").hidden=false};
-$("editBtn").onclick=openEditor;
+
 
 $("go").onclick=start;$("again").onclick=start;
 $("settings").onclick=()=>{$("end").hidden=true;$("start").hidden=false};
